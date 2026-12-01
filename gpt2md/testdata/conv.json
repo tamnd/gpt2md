@@ -1,0 +1,24 @@
+{
+  "title": "Small test",
+  "conversation_id": "11111111-2222-3333-4444-555555555555",
+  "create_time": 1764590000,
+  "update_time": 1764590100,
+  "default_model_slug": "test-model",
+  "current_node": "a2",
+  "mapping": {
+    "root": {"id": "root", "parent": null, "children": ["u1"]},
+    "u1": {"id": "u1", "parent": "root", "children": ["a1"], "message": {
+      "id": "u1", "author": {"role": "user"}, "recipient": "all",
+      "content": {"content_type": "text", "parts": ["What is \\(x^2\\) at 3?"]}}},
+    "a1": {"id": "a1", "parent": "u1", "children": ["t1"], "message": {
+      "id": "a1", "author": {"role": "assistant"}, "recipient": "all",
+      "metadata": {"is_thinking_preamble_message": true},
+      "content": {"content_type": "text", "parts": ["Thinking about it."]}}},
+    "t1": {"id": "t1", "parent": "a1", "children": ["a2"], "message": {
+      "id": "t1", "author": {"role": "assistant"}, "recipient": "python",
+      "content": {"content_type": "code", "text": "print(3**2)"}}},
+    "a2": {"id": "a2", "parent": "t1", "children": [], "message": {
+      "id": "a2", "author": {"role": "assistant"}, "recipient": "all",
+      "content": {"content_type": "text", "parts": ["# Answer\n\nIt is 9:\n\\[\n  x^2 = 9\n\\]\nSee [docs](https://example.com/a?utm_source=chat&x=1)."]}}}
+  }
+}
