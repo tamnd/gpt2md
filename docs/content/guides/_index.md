@@ -6,13 +6,8 @@ weight: 20
 featured: true
 ---
 
-Each guide is built around a job rather than a command. They assume you have run
-the [quick start](/getting-started/quick-start/).
+Each guide covers one task. The guides expect that you know the [quick start](/getting-started/quick-start/).
 
-- [Add a command](/guides/adding-a-command/) — model a real gpt2md record
-  and turn it into a command, a route, and a tool at once.
-- [Resource URIs](/guides/resource-uris/) — use gpt2md as a
-  `database/sql`-style driver so a host can address gpt2md as
-  `gpt2md://` URIs.
-
-Add one guide per real task as you build out gpt2md.
+- [Saving figures and images](/guides/figures-and-images/) tells how to keep the charts and images of a conversation as local files.
+- [Using the library](/guides/using-the-library/) tells how to load, parse and render conversations in a Go program.
+- [Resource URIs](/guides/resource-uris/) tells how a host program can address shared conversations as `gpt2md://share/<id>` URIs.

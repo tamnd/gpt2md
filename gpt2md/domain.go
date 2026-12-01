@@ -2,82 +2,59 @@ package gpt2md
 
 import (
 	"context"
-	"net/url"
-	"strings"
+	"errors"
 
 	"github.com/tamnd/any-cli/kit"
 	"github.com/tamnd/any-cli/kit/errs"
 )
 
-// domain.go exposes gpt2md as a kit Domain: a driver that a multi-domain
-// host (ant) enables with a single blank import,
+// domain.go exposes gpt2md as a kit Domain. The same Domain builds the
+// standalone binary (see cli.NewApp) and lets a host such as ant enable the
+// gpt2md:// scheme with a blank import:
 //
 //	import _ "github.com/tamnd/gpt2md/gpt2md"
-//
-// exactly as a database/sql program enables a driver with `import _
-// "github.com/lib/pq"`. The init below registers it; the host then dereferences
-// gpt2md:// URIs by routing to the operations Register installs. The same
-// Domain also builds the standalone gpt2md binary (see cli.NewApp), so the
-// binary and a host share one source of truth.
-//
-// This is the scaffold's starting point: one resource type, "page", served by a
-// resolver op and a list op. Add your real types here as you model the site.
 func init() { kit.Register(Domain{}) }
 
-// Domain is the gpt2md driver. It carries no state; the per-run client is
-// built by the factory Register hands kit.
+// Domain is the gpt2md driver.
 type Domain struct{}
 
-// Info describes the scheme, the hostnames a pasted link is matched against, and
-// the identity reused for the binary's help and version.
+// Info describes the scheme, the hosts a pasted link is matched against, and
+// the identity of the binary.
 func (Domain) Info() kit.DomainInfo {
 	return kit.DomainInfo{
 		Scheme: "gpt2md",
-		Hosts:  []string{Host},
+		Hosts:  []string{Host, "chat.openai.com"},
 		Identity: kit.Identity{
 			Binary: "gpt2md",
 			Short:  "Convert shared chat conversations to clean Markdown.",
 			Long: `Convert shared chat conversations to clean Markdown.
 
-gpt2md reads public gpt2md data over plain HTTPS, shapes it into
-clean records, and prints output that pipes into the rest of your tools. No API
-key, nothing to run alongside it.`,
+gpt2md reads a shared conversation from a share URL, a share id, a saved
+page or a JSON file, and writes Markdown with the formulas, code, tables,
+links and images of the conversation. No account and no API key.
+
+  gpt2md md https://chatgpt.com/share/<id> -O chat.md
+  gpt2md messages chat.html -o table
+  gpt2md get <id> -o json`,
 			Site: Host,
 			Repo: "https://github.com/tamnd/gpt2md",
 		},
 	}
 }
 
-// Register installs the client factory and every operation onto app. A resolver
-// op (Single) names its own record type and answers `ant get`; a List op
-// enumerates a parent resource's members and answers `ant ls`.
+// Register installs the client factory and the record operations.
 func (Domain) Register(app *kit.App) {
 	app.SetClient(newClient)
 
-	// Resolver op: one record per id, the home of `gpt2md page` and
-	// `ant get gpt2md://page/<id>`.
-	kit.Handle(app, kit.OpMeta{Name: "page", Group: "read", Single: true,
-		Summary: "Fetch a page by path or URL", URIType: "page", Resolver: true,
-		Args: []kit.Arg{{Name: "ref", Help: "page path or URL"}}}, getPage)
+	kit.Handle(app, kit.OpMeta{Name: "get", Group: "read", Single: true,
+		Summary: "Read a conversation as one record", URIType: "share", Resolver: true,
+		Args: []kit.Arg{{Name: "ref", Help: "share URL, share id, page file or JSON file"}}}, getConversation)
 
-	// List op: members of a page, the home of `gpt2md links` and `ant ls`.
-	// It emits page stubs, so every listed member is itself an addressable
-	// gpt2md://page/ URI a host can follow.
-	kit.Handle(app, kit.OpMeta{Name: "links", Group: "read", List: true,
-		Summary: "List the pages a page links to", URIType: "page",
-		Args: []kit.Arg{{Name: "ref", Help: "page path or URL"}}}, listLinks)
-
-	// Search op: a free-text query, the home of `gpt2md search` and the
-	// search box a host (ant) shows for this domain. A top-level op named "search"
-	// is exactly what kit.Host.Searchable looks for. Like links it emits page
-	// stubs, so a host can follow any hit to its own gpt2md://page/ URI.
-	kit.Handle(app, kit.OpMeta{Name: "search", Group: "read",
-		Summary: "Search gpt2md",
-		Args:    []kit.Arg{{Name: "query", Help: "search query"}}}, searchPages)
+	kit.Handle(app, kit.OpMeta{Name: "messages", Group: "read", List: true,
+		Summary: "List the messages of a conversation", URIType: "share",
+		Args: []kit.Arg{{Name: "ref", Help: "share URL, share id, page file or JSON file"}}}, listMessages)
 }
 
-// newClient builds the client from the host-resolved config, so a host and the
-// standalone binary pace and identify themselves the same way.
 func newClient(_ context.Context, cfg kit.Config) (any, error) {
 	c := NewClient()
 	if cfg.UserAgent != "" {
@@ -95,106 +72,80 @@ func newClient(_ context.Context, cfg kit.Config) (any, error) {
 	return c, nil
 }
 
-// --- inputs ---
-//
-// Each handler takes a typed input struct. kit fills the fields from the tags:
-// kit:"arg" is a positional argument, kit:"flag,inherit" binds the framework's
-// shared flag of the same name, and kit:"inject" receives the client newClient
-// builds.
-
-type pageRef struct {
-	Ref    string  `kit:"arg" help:"page path or URL"`
+type convRef struct {
+	Ref    string  `kit:"arg" help:"share URL or share id"`
 	Client *Client `kit:"inject"`
 }
 
-type listRef struct {
-	Ref    string  `kit:"arg" help:"page path or URL"`
+type msgRef struct {
+	Ref    string  `kit:"arg" help:"share URL or share id"`
+	All    bool    `kit:"flag" help:"include tool calls, tool output, reasoning and hidden messages"`
 	Limit  int     `kit:"flag,inherit" help:"max results"`
 	Client *Client `kit:"inject"`
 }
 
-type searchRef struct {
-	Query  string  `kit:"arg" help:"search query"`
-	Limit  int     `kit:"flag,inherit" help:"max results"`
-	Client *Client `kit:"inject"`
+func getConversation(ctx context.Context, in convRef, emit func(*Conversation) error) error {
+	c, err := LoadShare(ctx, in.Client, in.Ref)
+	if err != nil {
+		return MapError(err)
+	}
+	c.Markdown = Render(c, DefaultRenderOptions())
+	return emit(c)
 }
 
-// --- handlers ---
-
-func getPage(ctx context.Context, in pageRef, emit func(*Page) error) error {
-	p, err := in.Client.GetPage(ctx, pagePath(in.Ref))
+func listMessages(ctx context.Context, in msgRef, emit func(*Message) error) error {
+	c, err := LoadShare(ctx, in.Client, in.Ref)
 	if err != nil {
-		return mapErr(err)
+		return MapError(err)
 	}
-	return emit(p)
-}
-
-func listLinks(ctx context.Context, in listRef, emit func(*Page) error) error {
-	pages, err := in.Client.PageLinks(ctx, pagePath(in.Ref), in.Limit)
-	if err != nil {
-		return mapErr(err)
-	}
-	for _, p := range pages {
-		if err := emit(p); err != nil {
+	n := 0
+	for i := range c.Messages {
+		m := &c.Messages[i]
+		if !in.All && !m.Visible {
+			continue
+		}
+		if err := emit(m); err != nil {
 			return err
+		}
+		n++
+		if in.Limit > 0 && n >= in.Limit {
+			break
 		}
 	}
 	return nil
 }
 
-func searchPages(ctx context.Context, in searchRef, emit func(*Page) error) error {
-	pages, err := in.Client.Search(ctx, in.Query, in.Limit)
-	if err != nil {
-		return mapErr(err)
-	}
-	for _, p := range pages {
-		if err := emit(p); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// --- Resolver: the URI-native string functions, pure and network-free ---
-
-// Classify turns any accepted input — a bare path or a full chatgpt.com URL —
-// into the canonical (type, id), so `ant resolve` and `ant url` touch no network.
+// Classify turns a share URL or id into the canonical (type, id) with no
+// network access.
 func (Domain) Classify(input string) (uriType, id string, err error) {
-	id = pagePath(input)
-	if id == "" {
-		return "", "", errs.Usage("unrecognized gpt2md reference: %q", input)
+	id, err = ShareID(input)
+	if err != nil {
+		return "", "", errs.Usage("not a shared conversation: %q", input)
 	}
-	return "page", id, nil
+	return "share", id, nil
 }
 
-// Locate is the inverse: the live https URL for a (type, id).
+// Locate is the inverse of Classify.
 func (Domain) Locate(uriType, id string) (string, error) {
-	if uriType != "page" {
+	if uriType != "share" {
 		return "", errs.Usage("gpt2md has no resource type %q", uriType)
 	}
-	return BaseURL + "/" + strings.Trim(id, "/"), nil
+	return ShareURL(id), nil
 }
 
-// --- helpers ---
-
-// pagePath turns any accepted input into the canonical page id: the path of a
-// full URL on this host, or a bare path with its slashes trimmed.
-func pagePath(input string) string {
-	input = strings.TrimSpace(input)
-	if u, err := url.Parse(input); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-		return strings.Trim(u.Path, "/")
+// MapError converts library errors to the kit kinds that carry exit codes.
+func MapError(err error) error {
+	switch {
+	case errors.Is(err, ErrBlocked):
+		return errs.NeedAuth("%s", err.Error())
+	case errors.Is(err, ErrUnavailable):
+		return errs.Network("%s", err.Error())
+	case errors.Is(err, ErrNotFound):
+		return errs.NotFound("%s", err.Error())
+	case errors.Is(err, ErrRateLimited):
+		return errs.RateLimited("%s", err.Error())
+	case errors.Is(err, ErrBadRef):
+		return errs.Usage("%s", err.Error())
 	}
-	return strings.Trim(input, "/")
-}
-
-// mapErr converts a library error into the kit error kind that carries the right
-// exit code, so a host renders the same outcomes the standalone binary does. As
-// you add sentinel errors to the library, map them here, for example:
-//
-//	case errors.Is(err, ErrNotFound):
-//		return errs.NotFound("%s", err.Error())
-//	case errors.Is(err, ErrRateLimited):
-//		return errs.RateLimited("%s", err.Error())
-func mapErr(err error) error {
 	return err
 }

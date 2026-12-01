@@ -1,36 +1,53 @@
-// Package gpt2md is the library behind the gpt2md command line:
-// the HTTP client, request shaping, and the typed data models for gpt2md.
+// Package gpt2md reads a shared ChatGPT conversation and turns it into clean
+// Markdown.
 //
-// The Client here is the spine every command shares. It sets a real
-// User-Agent, paces requests so a busy session stays polite, and retries the
-// transient failures (429 and 5xx) that any public site throws under load.
-// Build your endpoint calls and JSON decoding on top of it.
+// The flow has three steps. Load (or FetchShare plus ParseHTML) gets the
+// conversation from a share URL, a saved page, or a JSON file. The parser
+// keeps the messages on the shared branch with their text, images,
+// attachments and references. Render writes the Markdown document.
 package gpt2md
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
 )
 
-// DefaultUserAgent identifies the client to gpt2md. A real, honest
-// User-Agent is both polite and the thing most likely to keep you unblocked.
-const DefaultUserAgent = "gpt2md/dev (+https://github.com/tamnd/gpt2md)"
+// Version is the version string used in the User-Agent. The CLI sets it from
+// the build metadata.
+var Version = "dev"
 
-// Host is the site this client talks to, and the host the URI driver in
-// domain.go claims. The scaffold points it at chatgpt.com; change it once you
-// know the real endpoints you want to read.
+// UserAgent returns the default User-Agent. The share pages answer plain
+// tool User-Agents with an error, so the default has the form of a browser
+// string and ends with a gpt2md token that names the tool and its home page.
+func UserAgent() string {
+	return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 gpt2md/" +
+		Version + " (+https://github.com/tamnd/gpt2md)"
+}
+
+// Host is the site that serves shared conversations.
 const Host = "chatgpt.com"
 
-// BaseURL is the root every request is built from.
+// BaseURL is the root of every share URL.
 const BaseURL = "https://" + Host
 
-// Client talks to gpt2md over HTTP.
+// Errors that callers can test with errors.Is.
+var (
+	ErrNotFound    = errors.New("gpt2md: share not found")
+	ErrBlocked     = errors.New("gpt2md: the site refused the request; save the page from a browser and pass the file")
+	ErrUnavailable = errors.New("gpt2md: the site did not answer; try again later, or save the page from a browser and pass the file")
+	ErrRateLimited = errors.New("gpt2md: rate limited")
+	ErrBadRef      = errors.New("gpt2md: not a share URL, share id or file")
+)
+
+// Client fetches share pages over HTTP.
 type Client struct {
 	HTTP      *http.Client
 	UserAgent string
@@ -41,20 +58,19 @@ type Client struct {
 	last time.Time
 }
 
-// NewClient returns a Client with sensible defaults: a 30s timeout, a 200ms
-// minimum gap between requests, and five retries on transient errors.
+// NewClient returns a Client with a 60s timeout, a 500ms gap between
+// requests, and three retries on transient errors.
 func NewClient() *Client {
 	return &Client{
-		HTTP:      &http.Client{Timeout: 30 * time.Second},
-		UserAgent: DefaultUserAgent,
-		Rate:      200 * time.Millisecond,
-		Retries:   5,
+		HTTP:      &http.Client{Timeout: 60 * time.Second},
+		UserAgent: UserAgent(),
+		Rate:      500 * time.Millisecond,
+		Retries:   3,
 	}
 }
 
-// Get fetches url and returns the response body. It paces and retries according
-// to the client's settings. The caller owns nothing extra; the body is read
-// fully and closed here.
+// Get fetches rawURL and returns the body. It paces and retries on 429 and
+// 5xx answers.
 func (c *Client) Get(ctx context.Context, rawURL string) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt <= c.Retries; attempt++ {
@@ -74,7 +90,7 @@ func (c *Client) Get(ctx context.Context, rawURL string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return nil, fmt.Errorf("get %s: %w", rawURL, lastErr)
+	return nil, lastErr
 }
 
 func (c *Client) do(ctx context.Context, rawURL string) (body []byte, retry bool, err error) {
@@ -84,6 +100,8 @@ func (c *Client) do(ctx context.Context, rawURL string) (body []byte, retry bool
 		return nil, false, err
 	}
 	req.Header.Set("User-Agent", c.UserAgent)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -91,13 +109,19 @@ func (c *Client) do(ctx context.Context, rawURL string) (body []byte, retry bool
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-		return nil, true, fmt.Errorf("http %d", resp.StatusCode)
+	switch {
+	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, false, ErrNotFound
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, true, ErrRateLimited
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, false, ErrBlocked
+	case resp.StatusCode >= 500:
+		return nil, true, fmt.Errorf("%w (http %d)", ErrUnavailable, resp.StatusCode)
+	default:
+		return nil, false, fmt.Errorf("gpt2md: http %d for %s", resp.StatusCode, rawURL)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("http %d", resp.StatusCode)
-	}
-
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, true, err
@@ -105,7 +129,6 @@ func (c *Client) do(ctx context.Context, rawURL string) (body []byte, retry bool
 	return b, false, nil
 }
 
-// pace blocks until at least Rate has passed since the previous request.
 func (c *Client) pace() {
 	if c.Rate <= 0 {
 		return
@@ -117,117 +140,109 @@ func (c *Client) pace() {
 }
 
 func backoff(attempt int) time.Duration {
-	d := time.Duration(attempt) * 500 * time.Millisecond
-	if d > 5*time.Second {
-		d = 5 * time.Second
+	return min(time.Duration(attempt)*time.Second, 5*time.Second)
+}
+
+var uuidRE = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// ShareID returns the share id in ref. It accepts a bare id and the share
+// URLs of chatgpt.com and chat.openai.com, with or without a query string.
+func ShareID(ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if uuidRE.MatchString(ref) {
+		return strings.ToLower(ref), nil
 	}
-	return d
+	if !strings.Contains(ref, "://") && (strings.HasPrefix(ref, "chatgpt.com/") || strings.HasPrefix(ref, "chat.openai.com/")) {
+		ref = "https://" + ref
+	}
+	u, err := url.Parse(ref)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", ErrBadRef
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	for i, p := range parts {
+		if p == "share" {
+			for _, q := range parts[i+1:] {
+				if uuidRE.MatchString(q) {
+					return strings.ToLower(q), nil
+				}
+			}
+		}
+	}
+	return "", ErrBadRef
 }
 
-// Page is the scaffold's one example record: a single page, addressed by the
-// path that names it on chatgpt.com. It is a stand-in for the typed records you
-// will model from the real gpt2md endpoints.
-//
-// The kit struct tags make it addressable as a resource URI (see domain.go): ID
-// is the URI id, and Body is the long text `gpt2md cat` and the Markdown
-// export print. The table tags shape the terminal grid (`-o table`) without
-// touching the JSON: URL is flagged the canonical column the `url` format prints,
-// and Body is hidden from the grid with `table:"-"` because a long preview wrecks
-// a row, though it still rides in `-o json` and `gpt2md cat`. Swap `-` for
-// `table:"body,truncate"` if you would rather clip it to the terminal width.
-type Page struct {
-	ID    string `json:"id" kit:"id" table:"id"`
-	URL   string `json:"url" table:"url,url"`
-	Title string `json:"title,omitempty" table:"title"`
-	Body  string `json:"body,omitempty" kit:"body" table:"-"`
-}
+// ShareURL returns the canonical URL of a share id.
+func ShareURL(id string) string { return BaseURL + "/share/" + id }
 
-// GetPage fetches one page by its path (for example "wiki/Go") and returns it as
-// a record. The scaffold keeps a plain-text preview of the response as the body;
-// replace the parsing with the real fields once you know the endpoint's shape.
-func (c *Client) GetPage(ctx context.Context, path string) (*Page, error) {
-	path = strings.Trim(path, "/")
-	url := BaseURL + "/" + path
-	body, err := c.Get(ctx, url)
+// FetchShare downloads the share page for ref (an id or a URL).
+func (c *Client) FetchShare(ctx context.Context, ref string) ([]byte, error) {
+	id, err := ShareID(ref)
 	if err != nil {
 		return nil, err
 	}
-	return &Page{ID: path, URL: url, Title: path, Body: pageText(body)}, nil
+	return c.Get(ctx, ShareURL(id))
 }
 
-// PageLinks fetches a page and returns the same-host pages it links to, as page
-// stubs. It shows the member-listing pattern the URI driver relies on: every
-// stub carries enough (an id and a URL) to be addressed and followed on its own.
-func (c *Client) PageLinks(ctx context.Context, path string, limit int) ([]*Page, error) {
-	path = strings.Trim(path, "/")
-	body, err := c.Get(ctx, BaseURL+"/"+path)
+// Load reads a conversation from ref. A URL or a bare share id is fetched
+// with c. "-" reads standard input. Anything else is a file path. Pages are
+// parsed as HTML; files that start with { or [ are parsed as JSON.
+func Load(ctx context.Context, c *Client, ref string) (*Conversation, error) {
+	data, source, err := read(ctx, c, ref)
 	if err != nil {
 		return nil, err
 	}
-	var out []*Page
-	seen := map[string]bool{}
-	for _, p := range linkPaths(body) {
-		if seen[p] {
-			continue
-		}
-		seen[p] = true
-		out = append(out, &Page{ID: p, URL: BaseURL + "/" + p})
-		if limit > 0 && len(out) >= limit {
-			break
-		}
-	}
-	return out, nil
-}
-
-// Search fetches the site's search results for query and returns the matching
-// pages as stubs, the same shape PageLinks emits, so every hit is an addressable
-// chatgpt.com page URI a host can follow. Like the rest of the scaffold it is a
-// stand-in: it reads the links out of a results page rather than a real search
-// API. Point it at the real endpoint and parse the real result shape once you
-// know it.
-func (c *Client) Search(ctx context.Context, query string, limit int) ([]*Page, error) {
-	body, err := c.Get(ctx, BaseURL+"/search?q="+url.QueryEscape(query))
+	conv, err := Parse(data)
 	if err != nil {
 		return nil, err
 	}
-	var out []*Page
-	seen := map[string]bool{}
-	for _, p := range linkPaths(body) {
-		if seen[p] {
-			continue
-		}
-		seen[p] = true
-		out = append(out, &Page{ID: p, URL: BaseURL + "/" + p})
-		if limit > 0 && len(out) >= limit {
-			break
-		}
+	// A file gives no reliable share URL: the conversation id in the page
+	// can differ from the share id, so Source stays empty.
+	if source != "" {
+		conv.Source = source
 	}
-	return out, nil
+	return conv, nil
 }
 
-var (
-	hrefRE = regexp.MustCompile(`href="(/[^":#?]+)"`)
-	tagRE  = regexp.MustCompile(`<[^>]+>`)
-)
-
-// linkPaths pulls the relative link targets out of an HTML response, so a list
-// op can turn each into an addressable page stub.
-func linkPaths(body []byte) []string {
-	var out []string
-	for _, m := range hrefRE.FindAllSubmatch(body, -1) {
-		if p := strings.Trim(string(m[1]), "/"); p != "" {
-			out = append(out, p)
-		}
+// LoadShare is Load for a share URL or share id only. It never reads a local
+// file or standard input, so it is safe behind the serve and mcp commands,
+// where the ref comes from a remote client.
+func LoadShare(ctx context.Context, c *Client, ref string) (*Conversation, error) {
+	id, err := ShareID(ref)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q; this command takes a share URL or id, use md or raw for a file", ErrBadRef, ref)
 	}
-	return out
+	return Load(ctx, c, ShareURL(id))
 }
 
-// pageText reduces an HTML response to a short plain-text preview, a stand-in
-// for the typed extract a real endpoint would hand you.
-func pageText(body []byte) string {
-	s := strings.Join(strings.Fields(tagRE.ReplaceAllString(string(body), " ")), " ")
-	if len(s) > 500 {
-		s = s[:500]
+// LoadRaw reads ref like Load and returns the conversation object as decoded
+// from the page, with every field the site sends.
+func LoadRaw(ctx context.Context, c *Client, ref string) (map[string]any, error) {
+	data, _, err := read(ctx, c, ref)
+	if err != nil {
+		return nil, err
 	}
-	return s
+	return ParseRaw(data)
+}
+
+func read(ctx context.Context, c *Client, ref string) (data []byte, source string, err error) {
+	switch {
+	case ref == "-":
+		data, err = io.ReadAll(os.Stdin)
+	case isFile(ref):
+		data, err = os.ReadFile(ref)
+	default:
+		id, idErr := ShareID(ref)
+		if idErr != nil {
+			return nil, "", fmt.Errorf("%w: %q", ErrBadRef, ref)
+		}
+		source = ShareURL(id)
+		data, err = c.Get(ctx, source)
+	}
+	return data, source, err
+}
+
+func isFile(ref string) bool {
+	st, err := os.Stat(ref)
+	return err == nil && !st.IsDir()
 }

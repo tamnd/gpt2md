@@ -29,6 +29,8 @@ func NewApp() *kit.App {
 
 	app := kit.New(id)
 	(gpt2md.Domain{}).Register(app)
+	app.AddCommand(newMdCmd())
+	app.AddCommand(newRawCmd())
 	app.AddCommand(newVersionCmd())
 	return app
 }

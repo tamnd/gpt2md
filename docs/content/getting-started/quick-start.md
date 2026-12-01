@@ -1,81 +1,95 @@
 ---
 title: "Quick start"
-description: "Fetch your first record with gpt2md."
+description: "Convert your first shared conversation with gpt2md."
 weight: 30
 ---
 
-Once `gpt2md` is on your `PATH`, fetch a page. The argument is the path
-of the page on chatgpt.com (everything after the host), or a full URL:
+You need the share link of a public conversation. In the chat app, open the share dialog and copy the link. It looks like `https://chatgpt.com/share/<id>`.
+
+## Write Markdown
 
 ```bash
-gpt2md page <path>
+gpt2md md https://chatgpt.com/share/<id>
 ```
 
-By default you get an aligned table. Ask for JSON when you want to pipe it:
+The command prints the document to standard output. To write a file, add `-O`:
 
 ```bash
-$ gpt2md page <path> -o json
-[
-  {
-    "id": "<path>",
-    "url": "https://chatgpt.com/<path>",
-    "title": "<path>",
-    "body": "..."
-  }
-]
+gpt2md md https://chatgpt.com/share/<id> -O chat.md
 ```
 
-## Shape the output
-
-The same flags work on every command:
+You can also give the share id alone:
 
 ```bash
-gpt2md page <path> --fields id,url        # keep only these columns
-gpt2md page <path> --template '{{.Body}}' # just the body text
-gpt2md page <path> -o jsonl | jq .url     # one object per line, into jq
+gpt2md md <id> -O chat.md
 ```
 
-`-o` takes `table`, `markdown`, `list`, `json`, `jsonl`, `csv`, `tsv`, `url`, or
-`raw`. Left to `auto`, it prints a table to a terminal and JSONL into a pipe, so
-the same command reads well by hand and parses cleanly downstream. See
-[output formats](/reference/output/) for the full contract.
+The file starts with YAML front matter and a title heading. Each turn follows under a `## User` or `## Assistant` heading:
 
-## Follow the links
+```markdown
+---
+title: "Small test"
+source: https://chatgpt.com/share/11111111-2222-3333-4444-555555555555
+conversation_id: 11111111-2222-3333-4444-555555555555
+model: test-model
+created: 2025-12-01T11:53:20Z
+updated: 2025-12-01T11:55:00Z
+turns: 2
+---
 
-`links` lists the pages a page links to, and each one is a path you can fetch in
-turn:
+# Small test
+
+## User
+
+What is $x^2$ at 3?
+
+## Assistant
+
+### Answer
+
+It is 9:
+$$
+x^2 = 9
+$$
+See [docs](https://example.com/a?x=1).
+```
+
+## Keep the charts and images
+
+Some answers have charts. Without a flag, gpt2md puts each chart in the document as inline SVG. With `--images`, it saves each chart as an SVG file and downloads the remote images into the same directory:
 
 ```bash
-gpt2md links <path> -n 10                 # the first ten links
-gpt2md links <path> -o url                # just the URLs
-gpt2md links <path> -o url | head -3 | xargs -n1 gpt2md page
+gpt2md md <id> -O notes/chat.md --images notes/images
 ```
 
-## Search for a page
+The links in `notes/chat.md` are relative to the file, for example `images/figure-b0fb090a70c5.svg`. See [saving figures and images](/guides/figures-and-images/).
 
-`search` takes a free-text query and returns matching pages as stubs, each a path
-you can fetch in turn:
+## Change the layout
 
 ```bash
-gpt2md search <query>                     # matching pages
-gpt2md search <query> -n 5 -o url         # the first five, as URLs
+gpt2md md <id> --toc                              # a table of contents with numbered turns
+gpt2md md <id> --no-front-matter                  # no YAML block
+gpt2md md <id> --heading-level 3                  # ### User and ### Assistant
+gpt2md md <id> --user-label Q --assistant-label A # other heading text
+gpt2md md <id> --keep-math                        # keep \( \) and \[ \]
+gpt2md md <id> --all                              # tool calls and reasoning in <details> blocks
 ```
 
-## Serve it instead
+## When the site refuses the request
 
-The same operations are available over HTTP and to agents over MCP:
+Sometimes the site answers with HTTP 403. Open the share link in a browser, save the page as HTML, and give the file to gpt2md:
 
 ```bash
-gpt2md serve --addr :7777 &
-curl -s 'localhost:7777/v1/page/<path>'          # NDJSON, one record per line
-gpt2md mcp                                # MCP over stdio: page, links, search
+gpt2md md saved-page.html -O chat.md
 ```
 
-## What to build next
+## Read the messages as records
 
-This scaffold ships one example type, `page`, wired end to end so the whole
-chain works today. To make it really about gpt2md, model the records you
-care about in `gpt2md/` and declare their operations in
-`gpt2md/domain.go`. Each one you add shows up as a command here, a route
-under `serve`, and a tool under `mcp`, with no extra wiring. The
-[guides](/guides/) cover the common jobs.
+```bash
+gpt2md messages <id> -o table             # one row per message
+gpt2md messages <id> --all -o jsonl       # also tool calls, tool output and hidden messages
+gpt2md get <id> -o json                   # the conversation as one JSON record
+gpt2md raw <id> > conversation.json       # the decoded data with every field
+```
+
+The [output formats](/reference/output/) page describes `-o`, `--fields` and `--template`.
