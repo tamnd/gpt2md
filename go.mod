@@ -1,8 +1,11 @@
 module github.com/tamnd/gpt2md
 
-go 1.26.0
+go 1.26.11
 
-require github.com/tamnd/any-cli v0.4.0
+require (
+	github.com/dop251/goja v0.0.0-20261127213540-516d13cfa287
+	github.com/tamnd/any-cli v0.4.0
+)
 
 require (
 	charm.land/lipgloss/v2 v2.0.0-beta.3.0.20251106193318-19329a3e8410 // indirect
@@ -18,7 +21,6 @@ require (
 	github.com/clipperhouse/stringish v0.1.1 // indirect
 	github.com/clipperhouse/uax29/v2 v2.3.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.11.0 // indirect
-	github.com/dop251/goja v0.0.0-20261127213540-516d13cfa287 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/go-sourcemap/sourcemap v2.1.3+incompatible // indirect
 	github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e // indirect

@@ -113,7 +113,7 @@ func TestBadWidgetKeptAsSource(t *testing.T) {
 	if len(errs) != 1 || !strings.Contains(got, "```svelte") || !strings.Contains(got, "{nope.x}") {
 		t.Fatalf("errs %v got %q", errs, got)
 	}
-	var e error = errs[0]
+	e := errs[0]
 	if errors.Unwrap(e) == nil && !strings.Contains(e.Error(), "nope") {
 		t.Errorf("error does not name the expression: %v", e)
 	}
