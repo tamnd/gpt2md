@@ -1,0 +1,10 @@
+title       = "gpt2md"
+baseURL     = "https://gpt2md.tamnd.com/"
+description = "Convert shared chat conversations to clean Markdown."
+contentDir  = "content"
+outputDir   = "public"
+theme       = "tago-doks"
+syntaxHighlight = "true"
+
+[params]
+github = "https://github.com/tamnd/gpt2md"
