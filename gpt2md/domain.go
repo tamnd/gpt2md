@@ -73,30 +73,30 @@ func newClient(_ context.Context, cfg kit.Config) (any, error) {
 }
 
 type convRef struct {
-	Ref    string  `kit:"arg" help:"share URL, share id, page file or JSON file"`
+	Ref    string  `kit:"arg" help:"share URL or share id"`
 	Client *Client `kit:"inject"`
 }
 
 type msgRef struct {
-	Ref    string  `kit:"arg" help:"share URL, share id, page file or JSON file"`
+	Ref    string  `kit:"arg" help:"share URL or share id"`
 	All    bool    `kit:"flag" help:"include tool calls, tool output, reasoning and hidden messages"`
 	Limit  int     `kit:"flag,inherit" help:"max results"`
 	Client *Client `kit:"inject"`
 }
 
 func getConversation(ctx context.Context, in convRef, emit func(*Conversation) error) error {
-	c, err := Load(ctx, in.Client, in.Ref)
+	c, err := LoadShare(ctx, in.Client, in.Ref)
 	if err != nil {
-		return mapErr(err)
+		return MapError(err)
 	}
 	c.Markdown = Render(c, DefaultRenderOptions())
 	return emit(c)
 }
 
 func listMessages(ctx context.Context, in msgRef, emit func(*Message) error) error {
-	c, err := Load(ctx, in.Client, in.Ref)
+	c, err := LoadShare(ctx, in.Client, in.Ref)
 	if err != nil {
-		return mapErr(err)
+		return MapError(err)
 	}
 	n := 0
 	for i := range c.Messages {
@@ -133,9 +133,13 @@ func (Domain) Locate(uriType, id string) (string, error) {
 	return ShareURL(id), nil
 }
 
-// mapErr converts library errors to the kit kinds that carry exit codes.
-func mapErr(err error) error {
+// MapError converts library errors to the kit kinds that carry exit codes.
+func MapError(err error) error {
 	switch {
+	case errors.Is(err, ErrBlocked):
+		return errs.NeedAuth("%s", err.Error())
+	case errors.Is(err, ErrUnavailable):
+		return errs.Network("%s", err.Error())
 	case errors.Is(err, ErrNotFound):
 		return errs.NotFound("%s", err.Error())
 	case errors.Is(err, ErrRateLimited):

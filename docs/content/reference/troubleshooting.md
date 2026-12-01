@@ -1,43 +1,57 @@
 ---
 title: "Troubleshooting"
-description: "The handful of things that trip people up, and how to fix each one."
+description: "Common problems and how to fix them."
 weight: 40
 ---
 
-Most of these come down to network reality or how gpt2md serves its data,
-not a bug. Fill this page out with the site-specific cases as you find them.
+## The site refuses the request
 
-## Requests start failing or returning 429
+gpt2md stops with this message and exit code 4 when the site answers HTTP 403:
 
-gpt2md rate-limits like any public site. gpt2md already paces
-requests and retries the transient failures, but a hard limit still means
-backing off. Raise the delay between requests with `--rate` (for example
-`--rate 1s`), lower any concurrency you have set, and retry later. A burst of
-429 or 5xx responses is the site asking you to slow down, not a defect.
+```
+gpt2md: the site refused the request; save the page from a browser and pass the file
+```
 
-## Nothing is found for something you expected
+The site sometimes answers a client that is not a browser with a challenge page. Open the share link in a browser, save the page as HTML, and give the file to gpt2md:
 
-The public surface is not the whole site. Some data sits behind a login, a
-region, or a page that only renders with JavaScript, and that part is not
-reachable without the right session. Check that the input is spelled the way the
-site uses it, try a broader query, and see whether the same thing is visible in
-a private browser window before assuming it is missing.
+```bash
+gpt2md md saved-page.html -O chat.md
+```
 
-## A command needs a session
+When the site answers HTTP 5xx after all retries, gpt2md stops with exit code 8 and the message `gpt2md: the site did not answer`. Try again later, or save the page from a browser.
 
-Where a surface is gated, gpt2md reads a cookie or token you supply
-rather than logging in for you. Pass it on the command that needs it and keep it
-out of your shell history. Commands that work without one stay anonymous.
+You can also try another User-Agent with `--user-agent`.
+
+## The share is not found
+
+gpt2md stops with `gpt2md: share not found` when the site answers HTTP 404. The owner can delete a share or turn it off. Open the link in a private browser window to check that it is still public.
+
+## The argument is not accepted
+
+gpt2md stops with `not a share URL, share id or file` when the argument is not a file that exists and does not hold a share id. A share id is a UUID, such as `11111111-2222-3333-4444-555555555555`. Check the path, or copy the full link from the share dialog.
+
+## No conversation is found
+
+`gpt2md: no conversation found in input` means that the file has no conversation data. This happens when the page is a login page, an error page, or a page that the browser saved before it loaded. Save the page again after it shows the full conversation, or use `gpt2md raw <id> > conversation.json` and convert the JSON file.
+
+## A widget stays as source
+
+A warning such as `gpt2md: widget not converted: ...` means that a widget did not parse or did not evaluate. When it did not evaluate, the document has the widget source in a fenced `svelte` block. When it did not parse, the markup stays in the document as text. In both cases no content is lost. The warning names the expression that failed. You can report it in an issue with the share link.
+
+## A figure or an image does not save
+
+`gpt2md: figure: ...` means that gpt2md could not write an SVG file. The figure is then inline in the document. Check that the `--images` directory is writable.
+
+`gpt2md: image <url>: ...` means that a download failed. The link stays remote. Some image hosts reject requests or need a session.
+
+## An uploaded image shows as a line of text
+
+The files of images that a user uploads are not public, so gpt2md cannot download them. The document has a placeholder line, such as `> Image: file_abc123 (800x600)`. This is expected.
+
+## Formulas do not render
+
+gpt2md writes `$...$` and `$$...$$`. Your Markdown renderer must support this math syntax. Hugo needs the passthrough extension of goldmark, and MkDocs needs arithmatex. If your renderer needs `\( \)` and `\[ \]`, use `--keep-math`.
 
 ## The binary is not on your PATH
 
-`go install` puts the binary in `$(go env GOPATH)/bin` (usually `~/go/bin`), and
-a release archive leaves it wherever you unpacked it. If your shell cannot find
-`gpt2md`, add that directory to your `PATH`. See
-[installation](/getting-started/installation/).
-
-## Seeing what gpt2md actually did
-
-When something behaves unexpectedly, `-v` adds per-request detail so you can see
-the URLs it hit and the responses it got. That is usually enough to tell a rate
-limit apart from a genuinely empty result.
+`go install` puts the binary in `$(go env GOPATH)/bin`, which is `~/go/bin` by default. A release archive leaves it where you unpack it. Add that directory to your `PATH`. See [installation](/getting-started/installation/).

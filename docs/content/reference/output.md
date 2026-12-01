@@ -1,78 +1,79 @@
 ---
 title: "Output formats"
-description: "The output contract every command shares: formats, fields, and templates."
+description: "The output contract of the get and messages commands: formats, fields and templates."
 weight: 30
 ---
 
-Every list command in the fleet renders through one formatter, so the same flags
-work everywhere. Wire your commands through it as you add them, and this page
-describes what users get. Pick a format with `-o`, or let gpt2md choose:
-a table when writing to a terminal, JSONL when piped.
+The `md` command writes a Markdown document, and the `raw` command writes indented JSON. The record commands, `get` and `messages`, write records through one formatter. This page describes that formatter.
 
 ## Formats
 
+Pick a format with `-o`. When you do not set it, gpt2md writes a table to a terminal and JSONL to a pipe.
+
 ```bash
-gpt2md <command> -o table     # a rounded, color-aware grid for reading
-gpt2md <command> -o markdown  # a GitHub pipe table to paste into docs (alias: md)
-gpt2md <command> -o list      # one record per section, easy on the eyes
-gpt2md <command> -o jsonl     # one JSON object per line, for piping
-gpt2md <command> -o json      # a single JSON array
-gpt2md <command> -o csv       # spreadsheet friendly
-gpt2md <command> -o tsv       # tab-separated
-gpt2md <command> -o url       # just the URL column
-gpt2md <command> -o raw       # the underlying bytes, unformatted
+gpt2md messages <id> -o table     # a grid for reading
+gpt2md messages <id> -o markdown  # a GitHub pipe table (alias: md)
+gpt2md messages <id> -o jsonl     # one JSON object per line
+gpt2md messages <id> -o json      # one JSON array
+gpt2md messages <id> -o csv       # comma-separated values
+gpt2md messages <id> -o tsv       # tab-separated values
+gpt2md get <id> -o url            # the share URL
+gpt2md get <id> -o raw            # the record as compact JSON
 ```
 
-| Format | Best for |
+The `-o markdown` format writes a table of records. To get the conversation as a Markdown document, use `gpt2md md`.
+
+## Records
+
+The `get` record:
+
+| Field | Meaning |
 |---|---|
-| `table` | Reading on a terminal: a rounded border with an accented header |
-| `markdown` | Pasting into a README, issue, or PR (alias `md`) |
-| `list` | Reading one record at a time: a heading and a short bullet list per record |
-| `jsonl` | Piping into another tool, one object at a time |
-| `json` | Loading a whole result as an array |
-| `csv` / `tsv` | Spreadsheets and quick column math |
-| `url` | Feeding URLs into other commands |
-| `raw` | The unformatted bytes (response bodies, file contents) |
+| `id` | The conversation id |
+| `title` | The conversation title |
+| `model` | The default model of the conversation |
+| `source` | The share URL |
+| `created`, `updated` | The times of the conversation |
+| `messages` | Every message of the shared branch |
+| `markdown` | The Markdown document, with the default flags of `md` |
+
+The `messages` record:
+
+| Field | Meaning |
+|---|---|
+| `id` | The message id |
+| `index` | The position on the shared branch, from 0 |
+| `role` | `user`, `assistant`, `tool` or `system` |
+| `author` | The tool name, for tool messages |
+| `recipient` | `all` for a message to the reader, or the name of the tool that the message calls |
+| `content_type` | `text`, `multimodal_text`, `code`, `execution_output`, `thoughts` and others |
+| `hidden` | The site hides the message |
+| `visible` | The share page shows the message in the main thread |
+| `text` | The message text as the site sends it, before conversion |
+| `images`, `attachments`, `references`, `thoughts`, `sources` | The parts of the message |
+
+The table shows a subset of these fields. JSON and JSONL show all of them.
+
+## Columns
+
+`--fields` picks the columns and their order for `table`, `markdown`, `csv` and `tsv`:
+
+```bash
+gpt2md messages <id> -o csv --fields index,role,visible
+```
+
+`--no-header` drops the header row.
+
+## Templates
+
+`--template` applies a Go template to each record. The field names are the JSON keys:
+
+```bash
+gpt2md get <id> --template '{{.title}} {{.source}}'
+gpt2md messages <id> --template '{{.index}} {{.role}}'
+gpt2md get <id> --template '{{.markdown}}' > chat.md
+```
 
 ## Color
 
-On an interactive terminal the `table`, `list`, and `json`/`jsonl` formats are
-colored: the table draws a dim border with an accented header, `list` styles each
-record's heading and keys, and JSON keys, strings, numbers, and literals are
-highlighted. Color is suppressed the moment output is not a terminal, so a pipe
-always gets plain, parseable bytes (and `list` falls back to literal Markdown).
-Force the choice with `--color always|never` (or set `NO_COLOR`). `markdown`,
-`csv`, `tsv`, `url`, and `raw` are never colored, so they stay safe to redirect
-into a file.
-
-## Narrowing columns
-
-Keep only the fields you want:
-
-```bash
-gpt2md <command> --fields id,title,url
-```
-
-`--no-header` drops the header row in `table` and `csv` output, which helps when
-a downstream tool expects bare rows.
-
-## Templating rows
-
-For full control over each line, apply a Go text/template. Fields are the JSON
-keys, capitalised:
-
-```bash
-gpt2md <command> --template '{{.URL}} {{.Title}}'
-```
-
-## Why auto-detection helps
-
-Because the default adapts to the destination, the same command reads well by
-hand and parses cleanly in a pipe:
-
-```bash
-gpt2md <command>            # a table, because this is a terminal
-gpt2md <command> | wc -l    # JSONL, because this is a pipe
-```
-
-You only reach for `-o` when you want something other than that default.
+On a terminal, the `table` and JSON formats have color. In a pipe, the output is plain. Set `--color always` or `--color never` to force the choice. gpt2md also respects `NO_COLOR`.

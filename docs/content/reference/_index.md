@@ -1,12 +1,8 @@
 ---
 title: "Reference"
 linkTitle: "Reference"
-description: "Every command, flag, output format, and setting, plus a troubleshooting guide."
+description: "Every command, flag, conversion rule, output format and setting, and a troubleshooting guide."
 weight: 30
 ---
 
-The complete surface, for when you know what you want and need the exact
-spelling: the [CLI](/reference/cli/) command tree and flags,
-[configuration](/reference/configuration/) and environment,
-[output formats](/reference/output/), and
-[troubleshooting](/reference/troubleshooting/).
+Use these pages when you know what you want and need the exact details. The [CLI](/reference/cli/) page lists the commands and flags. The [conversion rules](/reference/conversion/) page tells how each part of a conversation becomes Markdown. The [output formats](/reference/output/) page covers the record commands. [Configuration](/reference/configuration/) covers the network settings and the environment. [Troubleshooting](/reference/troubleshooting/) covers the common problems.

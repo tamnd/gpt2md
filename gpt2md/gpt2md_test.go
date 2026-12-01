@@ -122,3 +122,15 @@ func TestCleanTextReferences(t *testing.T) {
 		t.Fatalf("CleanText without refs = %q", got)
 	}
 }
+
+func TestIsSVG(t *testing.T) {
+	if !isSVG([]byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`)) || isSVG([]byte("hello")) {
+		t.Fatal("isSVG")
+	}
+}
+
+func TestLoadShareRejectsFiles(t *testing.T) {
+	if _, err := LoadShare(t.Context(), NewClient(), "testdata/conv.json"); err == nil {
+		t.Fatal("LoadShare read a file")
+	}
+}

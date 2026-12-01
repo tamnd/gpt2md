@@ -1,68 +1,48 @@
 ---
 title: "Resource URIs"
-description: "Use gpt2md as a database/sql-style driver so a host program can address gpt2md as gpt2md:// URIs."
-weight: 20
+description: "Use gpt2md as a database/sql-style driver so a host program can address shared conversations as gpt2md:// URIs."
+weight: 30
 ---
 
-`gpt2md` is a command line, but the `gpt2md` Go package is also a
-small driver that makes gpt2md addressable as a resource URI. A host
-program registers it the way a program registers a database driver with
-`database/sql`, then dereferences `gpt2md://` URIs without knowing
-anything about how gpt2md is fetched.
+`gpt2md` is a command line tool, and the `gpt2md` Go package is also a small driver. The driver makes shared conversations addressable as resource URIs. A host program registers it in the same way that a program registers a database driver with `database/sql`. The host can then read `gpt2md://` URIs and does not need to know how gpt2md fetches a share page.
 
-The host that does this today is [ant](https://github.com/tamnd/ant), a single
-binary that puts one URI namespace over a family of site tools. The examples
-below use `ant`; any program that links the package gets the same behaviour.
+The host that does this today is [ant](https://github.com/tamnd/ant), a single binary that puts one URI namespace over a family of site tools. The examples below use `ant`. Any program that links the package gets the same behavior.
 
-## Mounting the driver
+## Mount the driver
 
-A host enables the driver with one blank import, exactly like `import _
-"github.com/lib/pq"`:
+A host enables the driver with one blank import:
 
 ```go
 import _ "github.com/tamnd/gpt2md/gpt2md"
 ```
 
-The package's `init` registers a domain with the scheme `gpt2md` for the
-host `chatgpt.com`. The standalone `gpt2md` binary does not change.
+The `init` function of the package registers a domain with the scheme `gpt2md`. The domain matches links on the hosts `chatgpt.com` and `chat.openai.com`. The standalone `gpt2md` binary does not change.
 
-## Addressing records
+## Address a conversation
 
-A URI is `scheme://authority/id`. The scaffold ships one type:
+A URI has the form `scheme://type/id`. The domain has one type:
 
-| URI                              | What it is                              |
-| -------------------------------- | --------------------------------------- |
-| `gpt2md://page/<path>`    | a page, keyed by its path on chatgpt.com |
-
-```bash
-ant get gpt2md://page/<path>    # the page record
-ant cat gpt2md://page/<path>    # just the body text
-ant url gpt2md://page/<path>    # the live https URL
-ant resolve https://chatgpt.com/<path> # a pasted link, back to its URI
-```
-
-As you add resolver operations in `gpt2md/domain.go`, each new `URIType`
-becomes another addressable authority here, with no extra wiring. See
-[add a command](/guides/adding-a-command/).
-
-## Walking the graph
-
-`ls` lists the members of a collection, and every member is itself an
-addressable URI, so a host can follow the graph and write it to disk:
+| URI | What it is |
+|---|---|
+| `gpt2md://share/<id>` | a shared conversation, keyed by its share id |
 
 ```bash
-ant ls     gpt2md://page/<path>             # the pages this one links to
-ant export gpt2md://page/<path> --follow 1 --to ./data
+ant get gpt2md://share/<id>                   # the conversation record
+ant cat gpt2md://share/<id>                   # the Markdown document
+ant ls  gpt2md://share/<id>                   # the messages of the conversation
+ant url gpt2md://share/<id>                   # https://chatgpt.com/share/<id>
+ant resolve https://chatgpt.com/share/<id>    # the link, as gpt2md://share/<id>
 ```
 
-The example `links` op emits page stubs, so each listed member is a
-`gpt2md://page/` URI in its own right. When you model edges between your
-real records with `kit:"link"` tags, `ant export --follow` and `ant graph` walk
-those edges too, across tools when a link points at another site's scheme.
+- `get` uses the `get` operation. It is the resolver for the `share` type.
+- `cat` prints the body of the record. The body is the `markdown` field, which has the document with the default flags of `gpt2md md`.
+- `ls` uses the `messages` operation. It lists the messages that the share page shows.
+- `url` and `resolve` need no network. The domain turns a share link into a share id and back. It accepts the same link forms as the command line: `https://chatgpt.com/share/<id>`, `https://chat.openai.com/share/<id>`, longer paths such as `/share/e/<id>`, and links with a query string.
 
-## Why this is the same code
+A link that has no share id is a usage error.
 
-The driver and the binary share one definition per operation. A resolver op
-answers both `gpt2md page` on the command line and `ant get
-gpt2md://page/...` through a host, from the same handler and the same
-client. There is no second implementation to keep in step.
+## The same code in each place
+
+The driver and the binary share one definition for each operation in `gpt2md/domain.go`. The `get` operation answers `gpt2md get` on the command line, `GET /v1/get/<id>` under `gpt2md serve`, the `get` tool under `gpt2md mcp`, and `ant get gpt2md://share/<id>` through a host. All of them use the same handler and the same client.
+
+The `md` and `raw` commands are not operations. They exist only in the `gpt2md` binary.

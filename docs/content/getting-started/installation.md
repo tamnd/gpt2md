@@ -1,16 +1,12 @@
 ---
 title: "Installation"
-description: "Install gpt2md from a release, with go install, or from source."
+description: "Install gpt2md from a release, with go install, from source, or as a container image."
 weight: 20
 ---
 
 ## Prebuilt binaries
 
-Every [release](https://github.com/tamnd/gpt2md/releases) carries archives for Linux, macOS,
-and Windows on amd64 and arm64, plus deb, rpm, and apk packages for Linux.
-Download, unpack, put `gpt2md` on your `PATH`, done. The `checksums.txt`
-on each release is signed with keyless [cosign](https://docs.sigstore.dev/) if
-you want to verify before running.
+Each [release](https://github.com/tamnd/gpt2md/releases) has archives for Linux, macOS, Windows and FreeBSD, and deb, rpm and apk packages for Linux. Download the archive for your system, unpack it, and put `gpt2md` on your `PATH`. Each release has a `checksums.txt` file with a keyless [cosign](https://docs.sigstore.dev/) signature, so you can verify the files before you run them.
 
 ## With Go
 
@@ -18,28 +14,36 @@ you want to verify before running.
 go install github.com/tamnd/gpt2md/cmd/gpt2md@latest
 ```
 
-That puts `gpt2md` in `$(go env GOPATH)/bin`, which is `~/go/bin` unless
-you moved it. Make sure that directory is on your `PATH`.
+This command puts `gpt2md` in `$(go env GOPATH)/bin`. That directory is `~/go/bin` by default. Make sure that it is on your `PATH`.
 
 ## From source
 
 ```bash
 git clone https://github.com/tamnd/gpt2md
 cd gpt2md
-make build        # produces ./bin/gpt2md
+make build        # writes ./bin/gpt2md
 ./bin/gpt2md version
 ```
 
 ## Container image
 
 ```bash
-docker run --rm ghcr.io/tamnd/gpt2md:latest --help
+docker run --rm ghcr.io/tamnd/gpt2md:latest md https://chatgpt.com/share/<id>
 ```
 
-## Checking the install
+To write files from the container, mount a directory and run the command in it:
+
+```bash
+docker run --rm -v "$PWD:/work" -w /work ghcr.io/tamnd/gpt2md:latest \
+  md https://chatgpt.com/share/<id> -O chat.md --images images
+```
+
+The image runs as a user with id 10001. That user must be able to write to the mounted directory.
+
+## Check the install
 
 ```bash
 gpt2md version
 ```
 
-prints the version and exits.
+This command prints the version, the commit, the build date and the platform.

@@ -1,46 +1,38 @@
 ---
 title: "Introduction"
-description: "What gpt2md is and how it is put together."
+description: "What gpt2md does and how it is built."
 weight: 10
 ---
 
-Convert shared chat conversations to clean Markdown.
+gpt2md converts a public shared chat conversation into one Markdown document.
 
-gpt2md is a single binary. It speaks to gpt2md over plain HTTPS,
-shapes the responses into clean records, and gets out of your way. There is
-nothing to sign up for and nothing to run alongside it.
+A shared conversation is a public web page. The page keeps the text of the conversation in a serialized data stream, and a browser script turns that stream into the page. When you copy text from the browser, the formulas become rendered output and the tables and charts lose their structure. gpt2md reads the data stream and writes the conversation as Markdown that keeps the formulas, code, tables, links and charts.
+
+## What it reads
+
+- A share URL, such as `https://chatgpt.com/share/<id>`. Links on `chat.openai.com` work too.
+- A bare share id, which is a UUID.
+- A share page that you saved from a browser.
+- A JSON export of a conversation.
+- Standard input, when you give `-` as the argument.
+
+## What it writes
+
+The `md` command writes one Markdown document. The document has YAML front matter, a title heading, and one role heading for each turn. The [conversion rules](/reference/conversion/) describe each step.
+
+The `get` and `messages` commands write records in table, JSON, JSONL, CSV and other formats. The `raw` command prints the decoded conversation data with every field that the site sends.
 
 ## How it is built
 
-- A **library package** (`gpt2md`) holds the HTTP client and the typed
-  data models. It paces requests, sets an honest User-Agent, and retries the
-  transient failures any public site throws under load.
-- A **domain** (`gpt2md/domain.go`) declares each operation once on the
-  [any-cli/kit](https://github.com/tamnd/any-cli) framework. That single
-  declaration becomes a CLI command, an HTTP route, an MCP tool, and a
-  resource-URI dereference. It is the one place you add to the tool.
-- A thin **`cmd/gpt2md`** hands the assembled app to `kit.Run`, which
-  builds the command tree and the serve and mcp surfaces.
-
-## One operation, four surfaces
-
-Because an operation is surface-neutral, the same `page` you run on the command
-line is also a route and a tool:
-
-```bash
-gpt2md page <path>                  # the command
-gpt2md serve --addr :7777           # GET /v1/page/<path>
-gpt2md mcp                          # the page tool, over stdio
-ant get gpt2md://page/<path>        # the URI dereference (via a host)
-```
-
-You write the fetch and the record shape; the surfaces come for free.
+- The **`gpt2md` package** has the HTTP client, the parser and the renderer. The client sends a browser-form User-Agent, waits between requests, and retries server errors.
+- **`pkg/turbostream`** decodes the turbo-stream format that the share page uses to send its data.
+- **`pkg/mdmath`** changes LaTeX math delimiters to `$` and `$$`.
+- **`pkg/genui`** converts the component markup of some answers to Markdown. It evaluates the JavaScript expressions in the markup with goja, a JavaScript engine in Go.
+- **`gpt2md/domain.go`** declares the `get` and `messages` operations on the [any-cli/kit](https://github.com/tamnd/any-cli) framework. Each operation is a command, an HTTP route under `serve`, an MCP tool under `mcp`, and a resource-URI operation.
+- **`cli/`** adds the `md`, `raw` and `version` commands.
 
 ## Scope
 
-gpt2md is a read-only client over data gpt2md already serves
-publicly. It reads that data and shapes it for you. That narrow scope keeps it a
-single small binary with no database, no daemon, and no setup.
+gpt2md reads conversations that are already public. It does not log in, and it cannot read private conversations. The files of images that a user uploaded are not public, so the document shows a placeholder line for them.
 
-Next: [install it](/getting-started/installation/), then take the
-[quick start](/getting-started/quick-start/).
+Next, [install it](/getting-started/installation/) and take the [quick start](/getting-started/quick-start/).

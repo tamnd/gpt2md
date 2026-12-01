@@ -42,6 +42,7 @@ const BaseURL = "https://" + Host
 var (
 	ErrNotFound    = errors.New("gpt2md: share not found")
 	ErrBlocked     = errors.New("gpt2md: the site refused the request; save the page from a browser and pass the file")
+	ErrUnavailable = errors.New("gpt2md: the site did not answer; try again later, or save the page from a browser and pass the file")
 	ErrRateLimited = errors.New("gpt2md: rate limited")
 	ErrBadRef      = errors.New("gpt2md: not a share URL, share id or file")
 )
@@ -117,7 +118,7 @@ func (c *Client) do(ctx context.Context, rawURL string) (body []byte, retry bool
 	case resp.StatusCode == http.StatusForbidden:
 		return nil, false, ErrBlocked
 	case resp.StatusCode >= 500:
-		return nil, true, fmt.Errorf("%w (http %d)", ErrBlocked, resp.StatusCode)
+		return nil, true, fmt.Errorf("%w (http %d)", ErrUnavailable, resp.StatusCode)
 	default:
 		return nil, false, fmt.Errorf("gpt2md: http %d for %s", resp.StatusCode, rawURL)
 	}
@@ -195,12 +196,23 @@ func Load(ctx context.Context, c *Client, ref string) (*Conversation, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A file gives no reliable share URL: the conversation id in the page
+	// can differ from the share id, so Source stays empty.
 	if source != "" {
 		conv.Source = source
-	} else if conv.ID != "" && conv.Source == "" {
-		conv.Source = ShareURL(conv.ID)
 	}
 	return conv, nil
+}
+
+// LoadShare is Load for a share URL or share id only. It never reads a local
+// file or standard input, so it is safe behind the serve and mcp commands,
+// where the ref comes from a remote client.
+func LoadShare(ctx context.Context, c *Client, ref string) (*Conversation, error) {
+	id, err := ShareID(ref)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q; this command takes a share URL or id, use md or raw for a file", ErrBadRef, ref)
+	}
+	return Load(ctx, c, ShareURL(id))
 }
 
 // LoadRaw reads ref like Load and returns the conversation object as decoded

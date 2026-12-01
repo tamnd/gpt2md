@@ -125,3 +125,11 @@ func TestFencesUntouched(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestLongFence(t *testing.T) {
+	md := "````md\n```python\n<card><text>x</text></card>\n```\n````\n<card><text>after</text></card>\n"
+	got := convert(t, md, Options{})
+	if !strings.Contains(got, "<card><text>x</text></card>") || !strings.HasSuffix(got, "after\n") {
+		t.Fatalf("got %q", got)
+	}
+}

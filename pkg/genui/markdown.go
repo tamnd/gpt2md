@@ -49,13 +49,13 @@ func Convert(md string, opt Options) string {
 		indent := len(line) - len(t)
 		if fence != "" {
 			out.WriteString(line)
-			if strings.HasPrefix(strings.TrimSpace(line), fence) {
+			if closesFence(line, fence) {
 				fence = ""
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = t[:3]
+		if f := openFence(t); f != "" && indent <= 3 {
+			fence = f
 			out.WriteString(line)
 			continue
 		}
@@ -594,4 +594,28 @@ func decorative(n *Node) bool {
 		return false
 	}
 	return w <= 24 || h <= 24
+}
+
+// openFence returns the fence marker (three or more backticks or tildes) at
+// the start of t, or "".
+func openFence(t string) string {
+	if t == "" || (t[0] != '`' && t[0] != '~') {
+		return ""
+	}
+	n := 0
+	for n < len(t) && t[n] == t[0] {
+		n++
+	}
+	if n < 3 {
+		return ""
+	}
+	return t[:n]
+}
+
+// closesFence reports whether line closes a code block opened by fence: a
+// run of the same character at least as long, with only spaces after it.
+func closesFence(line, fence string) bool {
+	t := strings.TrimSpace(line)
+	f := openFence(t)
+	return f != "" && f[0] == fence[0] && len(f) >= len(fence) && strings.TrimSpace(t[len(f):]) == ""
 }

@@ -1,23 +1,42 @@
 ---
 title: "Configuration"
-description: "Environment variables, defaults, and the data directory."
+description: "Network settings, the User-Agent, the data directory and the environment."
 weight: 20
 ---
 
-gpt2md needs almost no configuration: it runs anonymously against public
-data out of the box. The settings below let you tune politeness and storage.
+gpt2md needs no configuration. It reads public pages with no account. This page lists the settings that you can change.
 
-## Defaults
+## Network defaults
 
-| Setting | Default | Flag |
-|---|---|---|
-| Requests | paced and retried on 429/5xx | `--rate`, `--retries` |
-| Per-request timeout | 30s | `--timeout` |
-| On-disk cache | under the data directory | `--no-cache` to bypass |
+All commands take the global flags `--rate`, `--retries` and `--timeout`. These are the defaults:
+
+| Setting | Value |
+|---|---|
+| Gap between requests (`--rate`) | 1 s |
+| Retries (`--retries`) | 3, on network errors, HTTP 429 and HTTP 5xx |
+| Backoff | 1 s, 2 s, 3 s |
+| Timeout for each request (`--timeout`) | 30 s |
+| User-Agent | browser form, ending in a `gpt2md/<version>` token |
+
+With `--images`, the image downloads use the same client, so they also wait between requests. A program that uses the library and calls `gpt2md.NewClient` gets a 500 ms gap and a 60 s timeout. It can change both.
+
+## User-Agent
+
+The share pages reject the plain User-Agent of a command line tool. The default User-Agent has the form of a browser string and ends with a token that names the tool and its home page:
+
+```
+Mozilla/5.0 (...) Chrome/131.0 Safari/537.36 gpt2md/<version> (+https://github.com/tamnd/gpt2md)
+```
+
+Set another value with `--user-agent` on `md` or `raw`:
+
+```bash
+gpt2md md <id> --user-agent 'my-archiver/1.0'
+```
 
 ## The data directory
 
-Caches and any record store live under one data directory, chosen in this order:
+The kit framework keeps its caches under one data directory. gpt2md does not cache share pages in this version. The directory is the first of these that is set:
 
 1. `--data-dir`
 2. `GPT2MD_DATA_DIR`
@@ -26,22 +45,17 @@ Caches and any record store live under one data directory, chosen in this order:
 
 ## Environment variables
 
-Every flag has an environment fallback, prefixed `GPT2MD_` in
-upper case with dashes as underscores. For example:
+| Variable | Effect |
+|---|---|
+| `GPT2MD_DATA_DIR` | The data directory |
+| `GPT2MD_CONFIG_DIR` | The configuration directory. The default is `$XDG_CONFIG_HOME/gpt2md` or `~/.config/gpt2md`. |
+| `NO_COLOR` | No color in the output |
+| `COLUMNS` | The width of the table output |
+
+## Records in a store
+
+`--db` writes each record that `get` or `messages` emits into a store, while the command prints its output:
 
 ```bash
-export GPT2MD_RATE=1s        # same as --rate 1s
-export GPT2MD_DATA_DIR=~/data/gpt2md
-```
-
-Flags win over environment variables, which win over the built-in defaults.
-
-## Sending records to a store
-
-`--db` tees every emitted record into a store as a side effect of reading, so a
-session fills a local database without a separate import step:
-
-```bash
-gpt2md page <path> --db out.db        # SQLite file
-gpt2md page <path> --db 'postgres://...'
+gpt2md messages <id> --db chats.db
 ```

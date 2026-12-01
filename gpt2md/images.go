@@ -60,7 +60,10 @@ func fetchImage(ctx context.Context, c *Client, u, dir string) (string, error) {
 		return "", err
 	}
 	ct := http.DetectContentType(body)
-	if !strings.HasPrefix(ct, "image/") && !strings.Contains(ct, "svg") && !strings.HasPrefix(ct, "text/xml") {
+	if isSVG(body) {
+		ct = "image/svg+xml"
+	}
+	if !strings.HasPrefix(ct, "image/") {
 		return "", fmt.Errorf("not an image (%s)", ct)
 	}
 	name := base + extFor(ct, u)
@@ -109,4 +112,14 @@ func SaveFigures(dir, rel string, onErr func(error)) func(svg string) string {
 		}
 		return fmt.Sprintf("![Figure %d](%s)", n, path.Join(rel, name))
 	}
+}
+
+// isSVG reports whether body looks like an SVG document. The standard
+// content sniffer never reports SVG, so the check looks for the root tag.
+func isSVG(body []byte) bool {
+	head := body
+	if len(head) > 1024 {
+		head = head[:1024]
+	}
+	return strings.Contains(strings.ToLower(string(head)), "<svg")
 }

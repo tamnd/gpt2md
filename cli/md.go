@@ -57,10 +57,10 @@ func (c *mdCmd) flags(f *kit.FlagSet) {
 }
 
 func (c *mdCmd) run(ctx context.Context, args []string) error {
-	client := newLibClient(c.userAgent)
+	client := newLibClient(ctx, c.userAgent)
 	conv, err := gpt2md.Load(ctx, client, args[0])
 	if err != nil {
-		return err
+		return gpt2md.MapError(err)
 	}
 	c.opt.FrontMatter = !c.noFront
 	c.opt.ShiftHeadings = !c.flat
@@ -68,7 +68,7 @@ func (c *mdCmd) run(ctx context.Context, args []string) error {
 		c.opt.Math = "keep"
 	}
 	c.opt.OnWidgetError = func(err error) {
-		fmt.Fprintf(os.Stderr, "gpt2md: widget kept as source: %v\n", err)
+		fmt.Fprintf(os.Stderr, "gpt2md: widget not converted: %v\n", err)
 	}
 	rel := ""
 	if c.imagesDir != "" {
@@ -114,10 +114,10 @@ func newRawCmd() kit.Command {
 			f.StringVar(&c.userAgent, "user-agent", "", "User-Agent for requests")
 		},
 		Run: func(ctx context.Context, args []string) error {
-			client := newLibClient(c.userAgent)
+			client := newLibClient(ctx, c.userAgent)
 			v, err := gpt2md.LoadRaw(ctx, client, args[0])
 			if err != nil {
-				return err
+				return gpt2md.MapError(err)
 			}
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
@@ -127,9 +127,26 @@ func newRawCmd() kit.Command {
 	}
 }
 
-func newLibClient(ua string) *gpt2md.Client {
+// newLibClient builds a client from the global --rate, --retries and
+// --timeout flags, and the command's own --user-agent flag.
+func newLibClient(ctx context.Context, ua string) *gpt2md.Client {
 	gpt2md.Version = Version
 	c := gpt2md.NewClient()
+	if st := kit.FromContext(ctx); st != nil {
+		cfg := st.Config
+		if cfg.UserAgent != "" {
+			c.UserAgent = cfg.UserAgent
+		}
+		if cfg.Rate > 0 {
+			c.Rate = cfg.Rate
+		}
+		if cfg.Retries > 0 {
+			c.Retries = cfg.Retries
+		}
+		if cfg.Timeout > 0 {
+			c.HTTP.Timeout = cfg.Timeout
+		}
+	}
 	if ua != "" {
 		c.UserAgent = ua
 	}
