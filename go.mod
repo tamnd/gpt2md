@@ -1,6 +1,6 @@
 module github.com/tamnd/gpt2md
 
-go 1.27.3
+go 1.27.4
 
 require (
 	github.com/dop251/goja v0.0.0-20261127213540-516d13cfa287
