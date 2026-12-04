@@ -20,6 +20,10 @@ All commands take the global flags `--rate`, `--retries` and `--timeout`. These 
 
 With `--images`, the image downloads use the same client, so they also wait between requests. A program that uses the library and calls `gpt2md.NewClient` gets a 500 ms gap and a 60 s timeout. It can change both.
 
+## How a share is fetched
+
+For a share URL or id, gpt2md sends a GET to the JSON endpoint `https://chatgpt.com/backend-api/share/<id>` with `Accept: application/json`. If that fails (for example with 403, 404 or 5xx after the retries), or the answer is not a conversation object, it fetches the HTML share page `https://chatgpt.com/share/<id>`. When both answer 404, the error is `share not found`. Use `--via api` or `--via page` on `md` and `raw` to use one path only.
+
 ## User-Agent
 
 The share pages reject the plain User-Agent of a command line tool. The default User-Agent has the form of a browser string and ends with a token that names the tool and its home page:

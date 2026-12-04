@@ -29,7 +29,7 @@ Each command that reads a conversation takes one `ref` argument. gpt2md reads it
 
 1. `-` reads standard input.
 2. A path to a file that exists reads that file. A file that starts with `{` or `[` is JSON. Any other file is a share page.
-3. A share URL or a share id fetches the share page. gpt2md accepts `https://chatgpt.com/share/<id>`, `https://chat.openai.com/share/<id>`, the same URLs with no scheme, longer paths such as `/share/e/<id>`, and URLs with a query string.
+3. A share URL or a share id fetches the share. gpt2md asks the JSON endpoint `https://chatgpt.com/backend-api/share/<id>` first, and fetches the HTML share page when the endpoint fails or does not answer with a conversation. `--via` on `md` and `raw` picks one of the two. gpt2md accepts `https://chatgpt.com/share/<id>`, `https://chat.openai.com/share/<id>`, the same URLs with no scheme, longer paths such as `/share/e/<id>`, and URLs with a query string.
 
 Any other value is a usage error.
 
@@ -55,13 +55,14 @@ Write the conversation as one Markdown document. The [conversion rules](/referen
 | `--assistant-label TEXT` | `Assistant` | Heading text for assistant turns. |
 | `--images DIR` | off | Save charts as SVG files in DIR, download remote images into DIR, and link them locally. |
 | `--user-agent UA` | browser form | Send this User-Agent. |
+| `--via MODE` | `auto` | How to fetch a share. `auto` asks the JSON endpoint and falls back to the share page, `api` asks only the endpoint, and `page` fetches only the page. |
 
 When you set `-O` and `--images`, the links in the document are relative to the directory of the output file. Warnings about widgets, figures and images go to standard error.
 
 ## raw
 
 ```
-gpt2md raw <url|id|file|-> [--user-agent UA]
+gpt2md raw <url|id|file|-> [--user-agent UA] [--via auto|api|page]
 ```
 
 Print the conversation object as the site sends it, as indented JSON. Use it to see fields that gpt2md does not model, or to save a JSON copy that you can convert later with `gpt2md md`.

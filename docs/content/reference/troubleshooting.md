@@ -18,13 +18,15 @@ The site sometimes answers a client that is not a browser with a challenge page.
 gpt2md md saved-page.html -O chat.md
 ```
 
+The share page now often answers HTTP 503 with "Details could not be loaded." even in a browser. gpt2md asks the JSON endpoint first, so this usually does not matter. If you forced `--via page`, try `--via auto` or `--via api`.
+
 When the site answers HTTP 5xx after all retries, gpt2md stops with exit code 8 and the message `gpt2md: the site did not answer`. Try again later, or save the page from a browser.
 
 You can also try another User-Agent with `--user-agent`.
 
 ## The share is not found
 
-gpt2md stops with `gpt2md: share not found` when the site answers HTTP 404. The owner can delete a share or turn it off. Open the link in a private browser window to check that it is still public.
+gpt2md stops with `gpt2md: share not found` when both the JSON endpoint and the share page answer HTTP 404. The owner can delete a share or turn it off. Open the link in a private browser window to check that it is still public.
 
 ## The argument is not accepted
 
