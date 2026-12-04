@@ -51,8 +51,8 @@ func main() {
 
 ## The steps
 
-- `gpt2md.NewClient` returns a client with a 60 s timeout, a 500 ms gap between requests, three retries and the default User-Agent. You can change the `HTTP`, `UserAgent`, `Rate` and `Retries` fields.
-- `gpt2md.Load` reads the input, fetches the share page when the input is a URL or an id, and parses it. It sets `Conversation.Source` to the share URL.
+- `gpt2md.NewClient` returns a client with a 60 s timeout, a 500 ms gap between requests, three retries and the default User-Agent. You can change the `HTTP`, `UserAgent`, `Rate` and `Retries` fields. `Via` picks how a share is fetched: `gpt2md.ViaAuto` (the default), `gpt2md.ViaAPI` or `gpt2md.ViaPage`. `BaseURL` points the client at another site root, which is useful in tests.
+- `gpt2md.Load` reads the input, fetches the share when the input is a URL or an id, and parses it. It sets `Conversation.Source` to the share URL. The fetch goes through `Client.FetchShare`, which asks the JSON endpoint (`gpt2md.ShareAPIURL(id)`) first and falls back to the share page (`gpt2md.ShareURL(id)`).
 - `gpt2md.Render` writes the Markdown document. It does not use the network.
 - `gpt2md.DefaultRenderOptions` returns the options of the plain `gpt2md md` command. The fields match the flags: `All`, `Math` (`"dollars"` or `"keep"`), `FrontMatter`, `HeadingLevel`, `ShiftHeadings`, `Number`, `TOC`, `UserLabel` and `AssistantLabel`.
 - `RenderOptions.Figure` receives each chart as an SVG document and returns the Markdown for it. When it is nil, the SVG is inline. `gpt2md.SaveFigures(dir, rel, onErr)` returns a function that saves each chart in `dir` and links it as `rel/figure-<hash>.svg`.

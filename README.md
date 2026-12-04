@@ -51,11 +51,12 @@ Flags of `md`:
 | `--assistant-label TEXT` | Heading text for assistant turns. The default is `Assistant`. |
 | `--images DIR` | Save the charts as SVG files in DIR, download remote images into DIR, and link them locally. |
 | `--user-agent UA` | Send this User-Agent. |
+| `--via auto\|api\|page` | How to fetch a share. `auto` (the default) asks the JSON endpoint and falls back to the share page, `api` asks only the endpoint, `page` fetches only the page. |
 
 Other commands:
 
 ```bash
-gpt2md raw <ref>                       # the decoded conversation JSON, with every field
+gpt2md raw <ref>                       # the decoded conversation JSON, with every field (also takes --via)
 gpt2md get <ref> -o json               # the conversation as one record
 gpt2md messages <ref> -o table         # one record per message
 gpt2md messages <ref> --all -o jsonl   # include tool calls, tool output and hidden messages
@@ -115,7 +116,7 @@ The [conversion reference](https://gpt2md.tamnd.com/reference/conversion/) gives
 
 ## Network behavior
 
-gpt2md sends one GET request for each share page. The share pages reject plain tool User-Agents, so the default User-Agent has the form of a browser string and ends with a `gpt2md/<version> (+https://github.com/tamnd/gpt2md)` token. The client waits at least 1 s between requests. It retries network errors, 429 answers and 5xx answers up to three times with a backoff. When the site answers 403, gpt2md stops and tells you to save the page from a browser and pass the file. The global flags `--rate`, `--retries` and `--timeout` change these settings for every command. The `get` and `messages` commands read share URLs and ids only, so `serve` and `mcp` never read local files.
+For a share URL or id, gpt2md first asks the JSON endpoint `https://chatgpt.com/backend-api/share/<id>` with `Accept: application/json`. When that request fails, or the answer is not a conversation, it fetches the HTML share page `https://chatgpt.com/share/<id>` instead. The share page often answers 503 now, so the endpoint is the path that usually works. `--via api` or `--via page` on `md` and `raw` uses one path only. Either way the `source` field is the share URL. The share pages reject plain tool User-Agents, so the default User-Agent has the form of a browser string and ends with a `gpt2md/<version> (+https://github.com/tamnd/gpt2md)` token. The client waits at least 1 s between requests. It retries network errors, 429 answers and 5xx answers up to three times with a backoff. When the site answers 403, gpt2md stops and tells you to save the page from a browser and pass the file. The global flags `--rate`, `--retries` and `--timeout` change these settings for every command. The `get` and `messages` commands read share URLs and ids only, so `serve` and `mcp` never read local files.
 
 ## Library use
 

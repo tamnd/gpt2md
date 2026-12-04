@@ -1,8 +1,12 @@
 package gpt2md
 
 import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -132,5 +136,176 @@ func TestIsSVG(t *testing.T) {
 func TestLoadShareRejectsFiles(t *testing.T) {
 	if _, err := LoadShare(t.Context(), NewClient(), "testdata/conv.json"); err == nil {
 		t.Fatal("LoadShare read a file")
+	}
+}
+
+const testShareID = "6b0ed0dd-a44c-83ec-95a3-3eeef99ffd09"
+
+const testPage = "<html><body>share page</body></html>"
+
+// shareSite serves the share endpoint and the share page with the given
+// status codes and bodies, and counts the requests to each path.
+type shareSite struct {
+	apiStatus, pageStatus int
+	apiBody, pageBody     string
+
+	mu     sync.Mutex
+	hits   map[string]int
+	accept map[string]string
+}
+
+func (s *shareSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.hits[r.URL.Path]++
+	s.accept[r.URL.Path] = r.Header.Get("Accept")
+	s.mu.Unlock()
+	switch r.URL.Path {
+	case "/backend-api/share/" + testShareID:
+		w.WriteHeader(s.apiStatus)
+		_, _ = w.Write([]byte(s.apiBody))
+	case "/share/" + testShareID:
+		w.WriteHeader(s.pageStatus)
+		_, _ = w.Write([]byte(s.pageBody))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (s *shareSite) hit(path string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hits[path]
+}
+
+func (s *shareSite) acceptOf(path string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accept[path]
+}
+
+func newShareSite(t *testing.T, s *shareSite) *Client {
+	t.Helper()
+	s.hits = map[string]int{}
+	s.accept = map[string]string{}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	c := NewClient()
+	c.BaseURL = srv.URL
+	c.Rate = 0
+	c.Retries = 0
+	return c
+}
+
+func readFixture(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/conv.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestShareAPIURL(t *testing.T) {
+	want := "https://chatgpt.com/backend-api/share/" + testShareID
+	if got := ShareAPIURL(testShareID); got != want {
+		t.Fatalf("ShareAPIURL = %q, want %q", got, want)
+	}
+}
+
+func TestLoadFromShareAPI(t *testing.T) {
+	site := &shareSite{apiStatus: 200, apiBody: readFixture(t), pageStatus: 503}
+	c := newShareSite(t, site)
+	conv, err := Load(t.Context(), c, "https://chatgpt.com/share/"+testShareID+"?x=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conv.Title != "Small test" {
+		t.Errorf("title %q", conv.Title)
+	}
+	if conv.Source != ShareURL(testShareID) {
+		t.Errorf("source %q, want %q", conv.Source, ShareURL(testShareID))
+	}
+	if site.hit("/share/"+testShareID) != 0 {
+		t.Error("fetched the page after the endpoint answered")
+	}
+	if got := site.acceptOf("/backend-api/share/" + testShareID); got != "application/json" {
+		t.Errorf("endpoint Accept %q", got)
+	}
+}
+
+func TestFetchShareFallsBackOn503(t *testing.T) {
+	site := &shareSite{apiStatus: 503, apiBody: "busy", pageStatus: 200, pageBody: testPage}
+	c := newShareSite(t, site)
+	body, err := c.FetchShare(t.Context(), testShareID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != testPage {
+		t.Fatalf("body %q", body)
+	}
+	if site.hit("/backend-api/share/"+testShareID) != 1 || site.hit("/share/"+testShareID) != 1 {
+		t.Errorf("endpoint hits %d, page hits %d", site.hit("/backend-api/share/"+testShareID), site.hit("/share/"+testShareID))
+	}
+}
+
+func TestFetchShareFallsBackOnNonJSON(t *testing.T) {
+	for _, apiBody := range []string{"<html>sign in</html>", `{"detail":"nope"}`, "{broken"} {
+		site := &shareSite{apiStatus: 200, apiBody: apiBody, pageStatus: 200, pageBody: testPage}
+		c := newShareSite(t, site)
+		body, err := c.FetchShare(t.Context(), testShareID)
+		if err != nil {
+			t.Fatalf("%q: %v", apiBody, err)
+		}
+		if string(body) != testPage {
+			t.Fatalf("%q: body %q", apiBody, body)
+		}
+	}
+}
+
+func TestFetchShareNotFound(t *testing.T) {
+	site := &shareSite{apiStatus: 404, pageStatus: 404}
+	c := newShareSite(t, site)
+	_, err := c.FetchShare(t.Context(), testShareID)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestFetchShareKeepsBothErrors(t *testing.T) {
+	site := &shareSite{apiStatus: 404, pageStatus: 403}
+	c := newShareSite(t, site)
+	_, err := c.FetchShare(t.Context(), testShareID)
+	if !errors.Is(err, ErrNotFound) || !errors.Is(err, ErrBlocked) {
+		t.Fatalf("err = %v, want both ErrNotFound and ErrBlocked", err)
+	}
+}
+
+func TestFetchShareVia(t *testing.T) {
+	site := &shareSite{apiStatus: 503, pageStatus: 200, pageBody: testPage}
+	c := newShareSite(t, site)
+	c.Via = ViaAPI
+	if _, err := c.FetchShare(t.Context(), testShareID); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("api only: err = %v", err)
+	}
+	if site.hit("/share/"+testShareID) != 0 {
+		t.Error("api only fetched the page")
+	}
+
+	site = &shareSite{apiStatus: 200, apiBody: readFixture(t), pageStatus: 404}
+	c = newShareSite(t, site)
+	c.Via = ViaPage
+	if _, err := c.FetchShare(t.Context(), testShareID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("page only: err = %v", err)
+	}
+	if site.hit("/backend-api/share/"+testShareID) != 0 {
+		t.Error("page only asked the endpoint")
+	}
+	if got := site.acceptOf("/share/" + testShareID); !strings.HasPrefix(got, "text/html") {
+		t.Errorf("page Accept %q", got)
+	}
+
+	c.Via = "bogus"
+	if _, err := c.FetchShare(t.Context(), testShareID); err == nil {
+		t.Fatal("unknown Via accepted")
 	}
 }

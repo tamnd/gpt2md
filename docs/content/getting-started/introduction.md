@@ -24,7 +24,7 @@ The `get` and `messages` commands write records in table, JSON, JSONL, CSV and o
 
 ## How it is built
 
-- The **`gpt2md` package** has the HTTP client, the parser and the renderer. The client sends a browser-form User-Agent, waits between requests, and retries server errors.
+- The **`gpt2md` package** has the HTTP client, the parser and the renderer. The client reads the share from the JSON endpoint and falls back to the share page. It sends a browser-form User-Agent, waits between requests, and retries server errors.
 - **`pkg/turbostream`** decodes the turbo-stream format that the share page uses to send its data.
 - **`pkg/mdmath`** changes LaTeX math delimiters to `$` and `$$`.
 - **`pkg/genui`** converts the component markup of some answers to Markdown. It evaluates the JavaScript expressions in the markup with goja, a JavaScript engine in Go.

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/tamnd/any-cli/kit"
+	"github.com/tamnd/any-cli/kit/errs"
 	"github.com/tamnd/gpt2md/gpt2md"
 )
 
@@ -21,6 +22,7 @@ type mdCmd struct {
 	out       string
 	imagesDir string
 	userAgent string
+	via       string
 }
 
 func newMdCmd() kit.Command {
@@ -33,7 +35,11 @@ func newMdCmd() kit.Command {
 The input is a share URL, a share id, a saved share page, a JSON file, or -
 for standard input. The output keeps the formulas (as $ and $$), code,
 tables, links and images, and drops citation markers and tracking
-parameters from links.`,
+parameters from links.
+
+For a URL or an id, gpt2md asks the JSON endpoint /backend-api/share/<id>
+first and falls back to the HTML share page when that fails. Use --via api
+or --via page to try only one of them.`,
 		Group: "read",
 		Args:  kit.ExactArgs(1),
 		Flags: c.flags,
@@ -54,10 +60,14 @@ func (c *mdCmd) flags(f *kit.FlagSet) {
 	f.StringVar(&c.opt.AssistantLabel, "assistant-label", "Assistant", "heading text for assistant turns")
 	f.StringVar(&c.imagesDir, "images", "", "download remote images into this directory and link them locally")
 	f.StringVar(&c.userAgent, "user-agent", "", "User-Agent for requests")
+	f.StringVar(&c.via, "via", gpt2md.ViaAuto, "how to fetch a share: auto (JSON endpoint, then the page), api or page")
 }
 
 func (c *mdCmd) run(ctx context.Context, args []string) error {
-	client := newLibClient(ctx, c.userAgent)
+	client, err := newLibClient(ctx, c.userAgent, c.via)
+	if err != nil {
+		return err
+	}
 	conv, err := gpt2md.Load(ctx, client, args[0])
 	if err != nil {
 		return gpt2md.MapError(err)
@@ -101,7 +111,7 @@ func (c *mdCmd) run(ctx context.Context, args []string) error {
 
 // rawCmd prints the decoded conversation object as JSON, for debugging and
 // for tools that want fields gpt2md does not model.
-type rawCmd struct{ userAgent string }
+type rawCmd struct{ userAgent, via string }
 
 func newRawCmd() kit.Command {
 	c := &rawCmd{}
@@ -112,9 +122,13 @@ func newRawCmd() kit.Command {
 		Args:  kit.ExactArgs(1),
 		Flags: func(f *kit.FlagSet) {
 			f.StringVar(&c.userAgent, "user-agent", "", "User-Agent for requests")
+			f.StringVar(&c.via, "via", gpt2md.ViaAuto, "how to fetch a share: auto (JSON endpoint, then the page), api or page")
 		},
 		Run: func(ctx context.Context, args []string) error {
-			client := newLibClient(ctx, c.userAgent)
+			client, err := newLibClient(ctx, c.userAgent, c.via)
+			if err != nil {
+				return err
+			}
 			v, err := gpt2md.LoadRaw(ctx, client, args[0])
 			if err != nil {
 				return gpt2md.MapError(err)
@@ -128,8 +142,13 @@ func newRawCmd() kit.Command {
 }
 
 // newLibClient builds a client from the global --rate, --retries and
-// --timeout flags, and the command's own --user-agent flag.
-func newLibClient(ctx context.Context, ua string) *gpt2md.Client {
+// --timeout flags, and the command's own --user-agent and --via flags.
+func newLibClient(ctx context.Context, ua, via string) (*gpt2md.Client, error) {
+	switch via {
+	case gpt2md.ViaAuto, gpt2md.ViaAPI, gpt2md.ViaPage:
+	default:
+		return nil, errs.Usage("unknown fetch mode %q for --via; use auto, api or page", via)
+	}
 	gpt2md.Version = Version
 	c := gpt2md.NewClient()
 	if st := kit.FromContext(ctx); st != nil {
@@ -150,5 +169,6 @@ func newLibClient(ctx context.Context, ua string) *gpt2md.Client {
 	if ua != "" {
 		c.UserAgent = ua
 	}
-	return c
+	c.Via = via
+	return c, nil
 }
