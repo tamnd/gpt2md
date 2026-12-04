@@ -147,7 +147,7 @@ func newLibClient(ctx context.Context, ua, via string) (*gpt2md.Client, error) {
 	switch via {
 	case gpt2md.ViaAuto, gpt2md.ViaAPI, gpt2md.ViaPage:
 	default:
-		return nil, errs.Usage("--via must be auto, api or page, not %q", via)
+		return nil, errs.Usage("unknown fetch mode %q for --via; use auto, api or page", via)
 	}
 	gpt2md.Version = Version
 	c := gpt2md.NewClient()
